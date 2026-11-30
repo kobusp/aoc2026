@@ -1,0 +1,5 @@
+target/
+inputs/
+.idea/
+*.iml
+.aoc-session

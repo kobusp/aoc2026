@@ -2,10 +2,13 @@ package aoc;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -24,7 +27,7 @@ import java.util.regex.Pattern;
  *   <li>{@code input.txt} - downloaded from adventofcode.com on first use, using the session cookie in the
  *       {@code AOC_SESSION} environment variable (or a file {@code .aoc-session})</li>
  * </ul>
- * A sample may also ship as a classpath resource {@code /dayN/sample.txt}.
+ * A sample or real input may also ship as a classpath resource under {@code /dayN/}.
  */
 public abstract class AocRunner {
     public static final int YEAR = 2026;
@@ -88,19 +91,27 @@ public abstract class AocRunner {
     public List<String> loadSample() {
         Path p = dayDir().resolve("sample.txt");
         if (Files.exists(p)) return readLines(p);
-        try (var in = AocRunner.class.getResourceAsStream("/day" + day + "/sample.txt")) {
-            if (in != null) return text(new String(in.readAllBytes()));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        List<String> resource = readResource("sample.txt");
+        if (resource != null) return resource;
         throw new IllegalStateException("No sample found. Put it in " + p + " or call importSample(text).");
     }
 
-    /** Reads the real input, downloading and caching it on first use. */
+    /** Reads the real input from the cache or classpath, downloading it if neither exists. */
     public List<String> loadInput() {
         Path p = dayDir().resolve("input.txt");
-        if (!Files.exists(p)) write(p, download());
+        if (Files.exists(p)) return readLines(p);
+        List<String> resource = readResource("input.txt");
+        if (resource != null) return resource;
+        write(p, download());
         return readLines(p);
+    }
+
+    private List<String> readResource(String name) {
+        try (var in = AocRunner.class.getResourceAsStream("/day" + day + "/" + name)) {
+            return in == null ? null : text(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private String download() {
@@ -115,7 +126,10 @@ public abstract class AocRunner {
                     .header("Cookie", "session=" + session.trim())
                     .header("User-Agent", "github.com/kobusp/aoc2026")
                     .build();
-            HttpResponse<String> res = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString());
+            HttpClient client = HttpClient.newBuilder()
+                    .proxy(ProxySelector.of(new InetSocketAddress("localhost", 3128)))
+                    .build();
+            HttpResponse<String> res = client.send(req, HttpResponse.BodyHandlers.ofString());
             if (res.statusCode() != 200)
                 throw new IllegalStateException("Download failed, HTTP " + res.statusCode());
             return res.body();
